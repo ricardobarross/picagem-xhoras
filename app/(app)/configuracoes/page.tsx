@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import { Collapsible } from '@/components/ui/collapsible';
 import { ProfileForm } from '@/components/settings/ProfileForm';
 import { ContractSettingsForm } from '@/components/settings/ContractSettingsForm';
 import { RatesForm } from '@/components/settings/RatesForm';
@@ -77,50 +78,105 @@ export default async function ConfiguracoesPage() {
         </p>
       </div>
 
+      {/* Cada secção fica fechada por defeito — pedido por Ricardo
+          (08/11/2026): "a página de Configurações tá muito extensa" —
+          para encurtar a página, sobretudo no telemóvel. Os formulários em
+          si não foram tocados: o <Collapsible plain> é só uma linha de
+          título/resumo por cima do cartão que cada formulário já é. */}
+
       {/* Nome e empresa mostrados no cabeçalho da app e no Laudo de Auditoria */}
-      <ProfileForm userId={user.id} initialProfile={(profile as Profile) ?? null} />
+      <Collapsible
+        plain
+        className="w-full max-w-xl"
+        title="Perfil"
+        summary={(profile as Profile | null)?.full_name?.trim() || 'Sem nome definido ainda'}
+      >
+        <ProfileForm userId={user.id} initialProfile={(profile as Profile) ?? null} />
+      </Collapsible>
 
       {/* Formulário Principal: Contrato Efetivo e Perfil Fiscal */}
-      <ContractSettingsForm userId={user.id} initialSettings={typedSettings} />
+      <Collapsible
+        plain
+        className="w-full max-w-xl"
+        title="Contrato e Perfil Fiscal"
+        summary={isEffective ? 'Contrato Efetivo' : 'Horista'}
+      >
+        <ContractSettingsForm userId={user.id} initialSettings={typedSettings} />
+      </Collapsible>
 
       {/* Se o trabalhador estiver em regime horista, mostra o formulário de tarifas horárias */}
       {!isEffective && (
-        <RatesForm userId={user.id} initialSettings={typedSettings} />
+        <Collapsible
+          plain
+          className="w-full max-w-xl"
+          title="Tarifas Horárias"
+          summary={`Dia útil: ${typedSettings.weekday_rate.toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' })}/h`}
+        >
+          <RatesForm userId={user.id} initialSettings={typedSettings} />
+        </Collapsible>
       )}
 
       {/* Quando os subsídios de férias/Natal foram pedidos/recebidos, ano a ano
           (só relevante em Contrato Efetivo) */}
       {isEffective && (
-        <SubsidyOverridesForm
-          userId={user.id}
-          initialSettings={typedSettings}
-          initialOverrides={(subsidyOverrides ?? []) as SubsidyPaymentOverride[]}
-        />
+        <Collapsible
+          plain
+          className="w-full max-w-xl"
+          title="Subsídios de Férias e Natal"
+          summary={`${subsidyOverrides?.length ?? 0} registo(s) guardado(s)`}
+        >
+          <SubsidyOverridesForm
+            userId={user.id}
+            initialSettings={typedSettings}
+            initialOverrides={(subsidyOverrides ?? []) as SubsidyPaymentOverride[]}
+          />
+        </Collapsible>
       )}
 
       {/* Redução intercalar de IRS num mês selecionável (ex: medida do
           governo em Novembro/2026) — vale para os dois regimes, já que
           qualquer um paga IRS. */}
-      <IrsReductionForm
-        userId={user.id}
-        initialOverrides={(irsReductionOverrides ?? []) as IrsReductionOverride[]}
-      />
+      <Collapsible
+        plain
+        className="w-full max-w-xl"
+        title="Redução Intercalar de IRS"
+        summary={`${irsReductionOverrides?.length ?? 0} período(s) registado(s)`}
+      >
+        <IrsReductionForm
+          userId={user.id}
+          initialOverrides={(irsReductionOverrides ?? []) as IrsReductionOverride[]}
+        />
+      </Collapsible>
 
       {/* Histórico de períodos de apuração de horas extras com data
           inicial/final explícitas — pra quando o dia de fecho da folha
           muda de ciclo para ciclo. Vale para os dois regimes (o cálculo
           de horas extras existe tanto em Efetivo quanto em Horista). */}
-      <OvertimePeriodOverridesForm
-        userId={user.id}
-        initialOverrides={(overtimePeriodOverrides ?? []) as OvertimePeriodOverride[]}
-      />
+      <Collapsible
+        plain
+        className="w-full max-w-xl"
+        title="Períodos de Horas Extras"
+        summary={`${overtimePeriodOverrides?.length ?? 0} período(s) com data própria`}
+      >
+        <OvertimePeriodOverridesForm
+          userId={user.id}
+          initialOverrides={(overtimePeriodOverrides ?? []) as OvertimePeriodOverride[]}
+        />
+      </Collapsible>
 
       {/* Formulário de Segurança Social e Escalões de IRS */}
-      <DescontosForm
-        userId={user.id}
-        initialSettings={typedSettings}
-        initialBrackets={(brackets ?? []) as IrsTaxBracket[]}
-      />
+      <Collapsible
+        plain
+        className="w-full max-w-xl"
+        title="Segurança Social e Escalões de IRS"
+        summary={`SS: ${typedSettings.social_security_rate || 11}% · ${brackets?.length ?? 0} escalão(ões)`}
+      >
+        <DescontosForm
+          userId={user.id}
+          initialSettings={typedSettings}
+          initialBrackets={(brackets ?? []) as IrsTaxBracket[]}
+        />
+      </Collapsible>
     </div>
   );
 }

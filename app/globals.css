@@ -96,6 +96,15 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Secções retráteis (components/ui/collapsible.tsx): esconde o marcador
+   nativo do <summary> em todos os motores de navegador. */
+summary {
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+
 /* Laudo de auditoria: layout de impressão/exportação PDF — esconde a chrome
    da app (sidebar, cabeçalho, botões de ação) e imprime só o documento. */
 @media print {

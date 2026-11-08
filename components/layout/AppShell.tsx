@@ -27,6 +27,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { SignOutButton } from '@/components/auth/SignOutButton';
+import { ValuesToggleButton } from '@/components/layout/ValuesToggleButton';
+import { ValuesVisibilityProvider } from '@/components/providers/ValuesVisibilityProvider';
 
 export interface AppNavItem {
   href: string;
@@ -101,6 +103,7 @@ export function AppShell({
   const avatarInitials = initials(userName);
 
   return (
+    <ValuesVisibilityProvider>
     <div className="flex min-h-screen bg-background">
       {/* Sidebar — só no desktop (md+) */}
       <aside
@@ -189,6 +192,7 @@ export function AppShell({
             <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[var(--accent-soft)] text-[13px] font-bold text-[var(--accent-dark)]">
               {avatarInitials}
             </div>
+            <ValuesToggleButton />
             <SignOutButton />
           </div>
         </header>
@@ -219,5 +223,6 @@ export function AppShell({
         </nav>
       </div>
     </div>
+    </ValuesVisibilityProvider>
   );
 }

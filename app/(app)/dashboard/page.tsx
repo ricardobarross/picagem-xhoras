@@ -12,6 +12,8 @@ import {
   type PayPeriod,
 } from '@/lib/time-utils';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible } from '@/components/ui/collapsible';
+import { Money } from '@/components/ui/money';
 import { DailyHoursChart, StackedBar, type DailyHours } from '@/components/dashboard/DashboardCharts';
 import type {
   IrsReductionOverride,
@@ -21,10 +23,6 @@ import type {
   TimeEntry,
   UserSettings,
 } from '@/types/database.types';
-
-function euro(value: number) {
-  return value.toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
-}
 
 // Rótulo curto de um período para as "pills" de atalho — ex.: "ago./26".
 function formatPeriodPill(period: PayPeriod) {
@@ -199,14 +197,14 @@ export default async function DashboardPage({
   // em calculateGrossBreakdown.
   const combinedBonusAndExtras = payslip.gross.fixedBonus + payslip.gross.overtimeIncome + payslip.gross.extraMealsIncome;
 
-  const remuneracaoRows: { label: string; qty?: string; unit?: string; total: number }[] = [
+  const remuneracaoRows: { label: string; qty?: string; unit?: number; total: number }[] = [
     { label: 'Vencimento Base', total: payslip.gross.baseSalary },
   ];
   if (payslip.gross.unjustifiedAbsenceHours > 0) {
     remuneracaoRows.push({
       label: 'Faltas Hora Injustificada',
       qty: formatHours(payslip.gross.unjustifiedAbsenceHours),
-      unit: euro(-legalHourlyRate),
+      unit: -legalHourlyRate,
       total: -payslip.gross.unjustifiedAbsenceDeduction,
     });
   }
@@ -214,7 +212,7 @@ export default async function DashboardPage({
     remuneracaoRows.push({
       label: 'Baixa',
       qty: `${payslip.gross.sickLeaveDays} dia${payslip.gross.sickLeaveDays > 1 ? 's' : ''}`,
-      unit: euro(-dailyRate),
+      unit: -dailyRate,
       total: -payslip.gross.sickLeaveDeduction,
     });
   }
@@ -233,7 +231,7 @@ export default async function DashboardPage({
       // completos), em vez de recalcular aqui uma contagem diferente e
       // desatualizada (que incluía sábados/domingos trabalhados).
       qty: payslip.gross.mealAllowanceDaysInPeriod > 0 ? String(payslip.gross.mealAllowanceDaysInPeriod) : undefined,
-      unit: payslip.gross.mealAllowanceDaysInPeriod > 0 ? euro(typedSettings.meal_allowance_daily_value || 0) : undefined,
+      unit: payslip.gross.mealAllowanceDaysInPeriod > 0 ? typedSettings.meal_allowance_daily_value || 0 : undefined,
       total: payslip.gross.mealAllowance,
     });
   }
@@ -241,7 +239,7 @@ export default async function DashboardPage({
     remuneracaoRows.push({ label: 'Subsídio de Transporte', total: payslip.gross.transportAllowance });
   }
   if (combinedBonusAndExtras > 0) {
-    remuneracaoRows.push({ label: 'Gratificação', qty: '1', unit: euro(combinedBonusAndExtras), total: combinedBonusAndExtras });
+    remuneracaoRows.push({ label: 'Gratificação', qty: '1', unit: combinedBonusAndExtras, total: combinedBonusAndExtras });
   }
   // Excedente do teto de alimentação: não é pago como alimentação isenta,
   // é pago junto com a Gratificação — mostrado como linha própria na
@@ -295,10 +293,16 @@ export default async function DashboardPage({
           <div className="flex items-center gap-2">
             <span className="flex h-2.5 w-2.5 flex-shrink-0 rounded-full bg-[var(--warn)]" />
             <span className="text-[var(--warn-text)]">
-              Modo <strong>Contrato Efetivo</strong> ativo (Base {euro(typedSettings.base_salary)} + Prémio {euro(typedSettings.fixed_bonus)}).
+              Modo <strong>Contrato Efetivo</strong> ativo (Base <Money value={typedSettings.base_salary} /> + Prémio{' '}
+              <Money value={typedSettings.fixed_bonus} />).
               {yearlySubsidyLoss > 0 && (
                 <>
-                  {' '}O teu patrão está a poupar pelo menos <strong>{euro(yearlySubsidyLoss)}/ano</strong> em subsídios de férias e natal.
+                  {' '}O teu patrão está a poupar pelo menos{' '}
+                  <strong>
+                    <Money value={yearlySubsidyLoss} />
+                    /ano
+                  </strong>{' '}
+                  em subsídios de férias e natal.
                 </>
               )}
             </span>
@@ -403,7 +407,7 @@ export default async function DashboardPage({
             <CardTitle className="text-sm text-muted-foreground">Bruto estimado</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold">
-            {euro(payslip.gross.totalGross)}
+            <Money value={payslip.gross.totalGross} />
           </CardContent>
         </Card>
         <Card>
@@ -411,77 +415,59 @@ export default async function DashboardPage({
             <CardTitle className="text-sm text-muted-foreground">Líquido estimado</CardTitle>
           </CardHeader>
           <CardContent className="text-2xl font-semibold text-green-600">
-            {euro(payslip.netPay)}
+            <Money value={payslip.netPay} />
           </CardContent>
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Horas por dia no período</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <DailyHoursChart days={dailyHours} />
-        </CardContent>
-      </Card>
+      <Collapsible title="Horas por dia no período" summary="Gráfico de horas trabalhadas, dia a dia">
+        <DailyHoursChart days={dailyHours} />
+      </Collapsible>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Composição do bruto</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <StackedBar
-              segments={[
-                {
-                  label: isEffective ? 'Salário Base' : 'Dias úteis',
-                  value: isEffective ? payslip.gross.baseSalary : payslip.gross.fromWeekdayHours,
-                  color: 'var(--series-weekday)',
-                },
-                {
-                  label: isEffective ? 'Prémios & Extras' : 'Sábados',
-                  value: isEffective
-                    ? payslip.gross.fixedBonus +
-                      payslip.gross.overtimeIncome +
-                      payslip.gross.extraMealsIncome +
-                      payslip.gross.mealAllowanceExcess
-                    : payslip.gross.fromSaturdayHours,
-                  color: 'var(--series-saturday)',
-                },
-                {
-                  label: isEffective ? 'Subs. Férias/Natal' : 'Domingos',
-                  value: isEffective
-                    ? payslip.gross.holidaySubsidy + payslip.gross.christmasSubsidy
-                    : payslip.gross.fromSundayHours,
-                  color: 'var(--series-sunday)',
-                },
-                { label: 'Alimentação / Transp.', value: subsidiesTotal, color: 'var(--series-subsidies)' },
-              ]}
-            />
-          </CardContent>
-        </Card>
+        <Collapsible title="Composição do bruto" summary="Como o valor bruto se divide por rubrica">
+          <StackedBar
+            segments={[
+              {
+                label: isEffective ? 'Salário Base' : 'Dias úteis',
+                value: isEffective ? payslip.gross.baseSalary : payslip.gross.fromWeekdayHours,
+                color: 'var(--series-weekday)',
+              },
+              {
+                label: isEffective ? 'Prémios & Extras' : 'Sábados',
+                value: isEffective
+                  ? payslip.gross.fixedBonus +
+                    payslip.gross.overtimeIncome +
+                    payslip.gross.extraMealsIncome +
+                    payslip.gross.mealAllowanceExcess
+                  : payslip.gross.fromSaturdayHours,
+                color: 'var(--series-saturday)',
+              },
+              {
+                label: isEffective ? 'Subs. Férias/Natal' : 'Domingos',
+                value: isEffective
+                  ? payslip.gross.holidaySubsidy + payslip.gross.christmasSubsidy
+                  : payslip.gross.fromSundayHours,
+                color: 'var(--series-sunday)',
+              },
+              { label: 'Alimentação / Transp.', value: subsidiesTotal, color: 'var(--series-subsidies)' },
+            ]}
+          />
+        </Collapsible>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Líquido vs. descontos</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <StackedBar
-              segments={[
-                { label: 'Líquido', value: payslip.netPay, color: 'var(--series-liquido)' },
-                { label: 'Segurança Social', value: payslip.deductions.socialSecurity, color: 'var(--series-ss)' },
-                { label: 'IRS', value: payslip.deductions.irs, color: 'var(--series-irs)' },
-              ]}
-            />
-          </CardContent>
-        </Card>
+        <Collapsible title="Líquido vs. descontos" summary="Quanto fica vs. quanto é descontado">
+          <StackedBar
+            segments={[
+              { label: 'Líquido', value: payslip.netPay, color: 'var(--series-liquido)' },
+              { label: 'Segurança Social', value: payslip.deductions.socialSecurity, color: 'var(--series-ss)' },
+              { label: 'IRS', value: payslip.deductions.irs, color: 'var(--series-irs)' },
+            ]}
+          />
+        </Collapsible>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Discriminação de horas</CardTitle>
-        </CardHeader>
-        <CardContent className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
+      <Collapsible title="Discriminação de horas" summary={`Total: ${formatHours(payslip.hours.total)}`}>
+        <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
           <p>Total: {formatHours(payslip.hours.total)}</p>
           <p>Dias úteis: {formatHours(payslip.hours.weekday)}</p>
           <p>Fins de semana: {formatHours(payslip.hours.saturday + payslip.hours.sunday)}</p>
@@ -503,19 +489,14 @@ export default async function DashboardPage({
                 Bateu a meta de 32h, mas o bónus do patrão foi cancelado por falta injustificada no período
               </p>
             )}
-        </CardContent>
-      </Card>
+        </div>
+      </Collapsible>
 
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle>Simulação do Recibo de Vencimento</CardTitle>
-            <span className="text-xs text-muted-foreground">
-              {isEffective ? 'Regime: Contrato Efetivo' : 'Regime: Horista'}
-            </span>
-          </div>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+      <Collapsible
+        title="Simulação do Recibo de Vencimento"
+        summary={isEffective ? 'Regime: Contrato Efetivo' : 'Regime: Horista'}
+      >
+        <div className="flex flex-col gap-4">
           {isEffective ? (
             <>
               <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2">
@@ -557,15 +538,21 @@ export default async function DashboardPage({
               <Row label="Líquido a Receber" value={payslip.netPay} bold />
 
               <div className="grid grid-cols-1 gap-1 rounded-md bg-muted/40 p-3 text-xs text-muted-foreground sm:grid-cols-2">
-                <span>Valor sujeito a Segurança Social: {euro(payslip.gross.ssTaxableBase)}</span>
+                <span>
+                  Valor sujeito a Segurança Social: <Money value={payslip.gross.ssTaxableBase} />
+                </span>
                 {/* O IRS incide sobre o valor tributável BRUTO, sem desconto de SS
                     (ver calculateDeductions em lib/salary-calculator.ts) — confirmado
                     em dois recibos reais de Ricardo. Os subsídios de férias/Natal têm
                     retenção autónoma (Art. 99º-C CIRS), por isso aparecem numa base à
                     parte quando pagos no mês. */}
-                <span>Valor sujeito a IRS: {euro(payslip.deductions.regularIrsBase)}</span>
+                <span>
+                  Valor sujeito a IRS: <Money value={payslip.deductions.regularIrsBase} />
+                </span>
                 {payslip.deductions.subsidyIrsBase > 0 && (
-                  <span>Valor sujeito a IRS (Subsídios): {euro(payslip.deductions.subsidyIrsBase)}</span>
+                  <span>
+                    Valor sujeito a IRS (Subsídios): <Money value={payslip.deductions.subsidyIrsBase} />
+                  </span>
                 )}
                 {/* Migração 0020 (03/11/2026): redução intercalar de IRS
                     (ex: governo corta as taxas de retenção a meio do ano,
@@ -612,15 +599,16 @@ export default async function DashboardPage({
           {isEffective && !rateMissing && (
             <div className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground flex justify-between items-center">
               <span>
-                Queres saber quanto a empresa te estaria a pagar com base no salário legal de {euro(typedSettings.agreed_total_salary)}?
+                Queres saber quanto a empresa te estaria a pagar com base no salário legal de{' '}
+                <Money value={typedSettings.agreed_total_salary} />?
               </span>
               <Link href="/perdas" className="font-semibold text-primary underline ml-2 whitespace-nowrap">
                 Ver Comparador de Perdas →
               </Link>
             </div>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </Collapsible>
     </div>
   );
 }
@@ -629,7 +617,7 @@ function Row({ label, value, bold }: { label: string; value: number; bold?: bool
   return (
     <div className={`flex justify-between ${bold ? 'text-base font-semibold text-foreground' : ''}`}>
       <span>{label}</span>
-      <span>{euro(value)}</span>
+      <Money value={value} />
     </div>
   );
 }
@@ -646,15 +634,17 @@ function ReceiptRemuneracaoRow({
 }: {
   label: string;
   qty?: string;
-  unit?: string;
+  unit?: number;
   total: number;
 }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_3.2rem_4.5rem_5rem] items-baseline gap-x-2 py-1.5 text-xs sm:text-sm">
       <span className="pr-1">{label}</span>
       <span className="text-right text-muted-foreground">{qty ?? '—'}</span>
-      <span className="text-right text-muted-foreground">{unit ?? '—'}</span>
-      <span className={`text-right font-medium ${total < 0 ? 'text-red-600' : ''}`}>{euro(total)}</span>
+      <span className="text-right text-muted-foreground">{unit !== undefined ? <Money value={unit} /> : '—'}</span>
+      <span className={`text-right font-medium ${total < 0 ? 'text-red-600' : ''}`}>
+        <Money value={total} />
+      </span>
     </div>
   );
 }
@@ -665,7 +655,9 @@ function ReceiptDescontoRow({ label, rate, total }: { label: string; rate?: stri
     <div className="grid grid-cols-[minmax(0,1fr)_3.5rem_5rem] items-baseline gap-x-2 py-1.5 text-xs sm:text-sm">
       <span className="pr-1">{label}</span>
       <span className="text-right text-muted-foreground">{rate ?? '—'}</span>
-      <span className="text-right font-medium text-red-600">{euro(total)}</span>
+      <span className="text-right font-medium text-red-600">
+        <Money value={total} />
+      </span>
     </div>
   );
 }

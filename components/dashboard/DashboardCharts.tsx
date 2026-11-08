@@ -12,9 +12,10 @@
 // ver o histórico da conversa para os resultados. Nunca trocar estas
 // cores por outras "só visualmente parecidas" sem voltar a validar.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { DayCategory } from '@/types/database.types';
 import { formatDatePt, formatHours } from '@/lib/time-utils';
+import { Money } from '@/components/ui/money';
 
 const CATEGORY_LABEL: Record<DayCategory, string> = {
   weekday: 'Dia útil',
@@ -29,10 +30,6 @@ const CATEGORY_VAR: Record<DayCategory, string> = {
   sunday: 'var(--series-sunday)',
   holiday: 'var(--series-holiday)',
 };
-
-function euro(value: number) {
-  return value.toLocaleString('pt-PT', { style: 'currency', currency: 'EUR' });
-}
 
 // Estilos partilhados pelos dois gráficos — cores por papel (categórica),
 // com variante escura própria, tal como o resto da app já faz em globals.css.
@@ -67,7 +64,7 @@ function ChartStyles() {
   );
 }
 
-function LegendSwatch({ color, label }: { color: string; label: string }) {
+function LegendSwatch({ color, label }: { color: string; label: ReactNode }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
       <span className="h-2.5 w-2.5 rounded-[2px]" style={{ background: color }} />
@@ -193,7 +190,7 @@ export function StackedBar({ segments }: { segments: StackedSegment[] }) {
                     role="tooltip"
                     className="pointer-events-none absolute bottom-full z-10 mb-1.5 whitespace-nowrap rounded-md border border-border bg-card px-2 py-1 text-xs shadow-md"
                   >
-                    <span className="font-semibold">{euro(s.value)}</span>{' '}
+                    <Money value={s.value} className="font-semibold" />{' '}
                     <span className="text-muted-foreground">
                       · {s.label} · {Math.round(pct)}%
                     </span>
@@ -205,7 +202,15 @@ export function StackedBar({ segments }: { segments: StackedSegment[] }) {
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-1">
         {segments.map((s) => (
-          <LegendSwatch key={s.label} color={s.color} label={`${s.label} · ${euro(s.value)}`} />
+          <LegendSwatch
+            key={s.label}
+            color={s.color}
+            label={
+              <>
+                {s.label} · <Money value={s.value} />
+              </>
+            }
+          />
         ))}
       </div>
     </div>
