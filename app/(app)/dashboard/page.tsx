@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
-import { calculatePayslip, resolveSubsidyMonths, resolveIrsReduction } from '@/lib/salary-calculator';
+import { calculatePayslip, resolveSubsidyMonths, resolveIrsReduction, countWeekdaysInMonth } from '@/lib/salary-calculator';
 import {
   formatHours,
   formatDatePt,
@@ -125,6 +125,12 @@ export default async function DashboardPage({
   const referenceMonth = period.end.getMonth() + 1;
   const civilMonthStart = toDateOnlyString(new Date(periodYear, referenceMonth - 1, 1));
   const civilMonthEnd = toDateOnlyString(new Date(periodYear, referenceMonth, 0));
+  // Migração 0023 (27/11/2026): total de dias úteis do mês civil inteiro,
+  // para a alimentação já aparecer com o valor total do mês desde o dia 1
+  // — confirmado por Ricardo: "o recibo já vai ficar com o valor total da
+  // quantidade de dias úteis de dezembro... se eu faltar um dia, vai
+  // abater desse valor somado".
+  const mealAllowanceTotalWeekdays = countWeekdaysInMonth(periodYear, referenceMonth);
 
   const [
     { data: entries },
@@ -176,6 +182,7 @@ export default async function DashboardPage({
     subsidyMonths,
     irsReductionPercentage,
     mealAllowanceEntries: typedMealAllowanceEntries,
+    mealAllowanceTotalWeekdays,
   });
 
   const rateMissing = isEffective

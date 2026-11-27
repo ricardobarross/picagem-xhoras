@@ -607,6 +607,18 @@ export function calculateDeductions(
 // 5. Função de alto nível — usada pela Dashboard
 // ---------------------------------------------------------------------
 
+// Migração 0023 (27/11/2026): total de dias úteis (segunda a sexta,
+// feriados incluídos) de um mês civil inteiro.
+export function countWeekdaysInMonth(year: number, month: number): number {
+  const daysInMonth = new Date(year, month, 0).getDate();
+  let count = 0;
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const weekday = new Date(year, month - 1, day).getDay();
+    if (weekday !== 0 && weekday !== 6) count += 1;
+  }
+  return count;
+}
+
 export function calculatePayslip(params: {
   entries: TimeEntry[];
   settings: UserSettings;
@@ -625,6 +637,18 @@ export function calculatePayslip(params: {
   // Omitido/undefined = cai para `entries` (período), para não quebrar
   // chamadas antigas sem esta query.
   mealAllowanceEntries?: TimeEntry[];
+  // Migração 0023 (27/11/2026): total de dias úteis do MÊS CIVIL inteiro
+  // (dia 1 ao último dia do mês, incluindo dias ainda não lançados na
+  // Picagem) — confirmado por Ricardo: "o recibo já vai ficar com o
+  // valor total da quantidade de dias úteis de dezembro... se eu faltar
+  // um dia, vai abater desse valor somado". Ou seja, o valor aparece
+  // logo no início do mês (dias ainda não lançados contam como "dão
+  // direito" por omissão) e só desce quando um dia lançado em
+  // `mealAllowanceEntries` prova o contrário (falta ou <8h). Omitido =
+  // cai para a contagem antiga (só conta dias já confirmados como bons
+  // em `mealAllowanceEntries`/`entries`) — comportamento inalterado
+  // para quem ainda não tiver esta query.
+  mealAllowanceTotalWeekdays?: number;
 }): PayslipSummary {
   const {
     entries,
@@ -634,6 +658,7 @@ export function calculatePayslip(params: {
     subsidyMonths,
     irsReductionPercentage = 0,
     mealAllowanceEntries,
+    mealAllowanceTotalWeekdays,
   } = params;
 
   // Bug confirmado (investigação de 05-06/10/2026, corrigido em 19/10/2026):
@@ -671,17 +696,32 @@ export function calculatePayslip(params: {
   // civil novo é normal a alimentação começar em 0€ e ir subindo à
   // medida que os dias desse mês são lançados — por isso a mudança foi
   // reposta.
-  const mealAllowanceDaysInPeriod = new Set(
-    (mealAllowanceEntries ?? entries)
-      .filter((e) => {
-        if (e.entry_type !== 'work') return false;
-        const category = getDayCategory(e.entry_date);
-        if (category === 'saturday' || category === 'sunday') return false;
-        if ((e.hours_worked ?? 0) < 8) return false;
-        return true;
-      })
-      .map((e) => e.entry_date),
-  ).size;
+  let mealAllowanceDaysInPeriod: number;
+  if (mealAllowanceTotalWeekdays !== undefined && mealAllowanceEntries) {
+    const badWeekdays = new Set(
+      mealAllowanceEntries
+        .filter((e) => {
+          const category = getDayCategory(e.entry_date);
+          if (category === 'saturday' || category === 'sunday') return false;
+          if (e.entry_type !== 'work') return true;
+          return (e.hours_worked ?? 0) < 8;
+        })
+        .map((e) => e.entry_date),
+    ).size;
+    mealAllowanceDaysInPeriod = Math.max(0, mealAllowanceTotalWeekdays - badWeekdays);
+  } else {
+    mealAllowanceDaysInPeriod = new Set(
+      (mealAllowanceEntries ?? entries)
+        .filter((e) => {
+          if (e.entry_type !== 'work') return false;
+          const category = getDayCategory(e.entry_date);
+          if (category === 'saturday' || category === 'sunday') return false;
+          if ((e.hours_worked ?? 0) < 8) return false;
+          return true;
+        })
+        .map((e) => e.entry_date),
+    ).size;
+  }
 
   const hours = calculateHoursBreakdown(entries);
   const absences = calculateAbsencesBreakdown(entries);

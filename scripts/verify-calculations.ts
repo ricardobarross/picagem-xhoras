@@ -12,6 +12,7 @@ import {
   calculateDeductions,
   calculatePayslip,
   resolveIrsReduction,
+  countWeekdaysInMonth,
 } from '../lib/salary-calculator';
 import { formatHours, getDayCategory, isPortugueseHoliday, getPortugueseHolidays } from '../lib/time-utils';
 import { auditContractLosses } from '../lib/loss-calculator';
@@ -830,6 +831,108 @@ check(
   'Sem mealAllowanceEntries: cai para `entries` — mesmos 4 dias completos = 40€',
   civilMonthFallbackPayslip.gross.mealAllowance,
   40,
+);
+
+console.log('\n--- Migração 0023 (27/11/2026): alimentação parte do TOTAL de dias úteis do mês civil, não de zero ---');
+
+// Pedido por Ricardo (27/11/2026): "o recibo já vai ficar com o valor
+// total da quantidade de dias úteis de dezembro... na medida que eu for
+// fazendo picagem, vai validando, mas o valor já fica lá somado. Se eu
+// faltar um dia, vai abater desse valor somado". Ou seja: com
+// `mealAllowanceTotalWeekdays` fornecido, o valor de partida é o TOTAL
+// de dias úteis do mês civil (não zero), e só desce pelos dias que
+// `mealAllowanceEntries` prova terem perdido o direito — um dia sem
+// nenhum registo ainda conta a favor por omissão.
+
+check(
+  'countWeekdaysInMonth: dezembro/2026 (31 dias, começa numa terça) tem 23 dias úteis',
+  countWeekdaysInMonth(2026, 12),
+  23,
+);
+check(
+  'countWeekdaysInMonth: fevereiro/2026 (28 dias, começa num domingo) tem 20 dias úteis',
+  countWeekdaysInMonth(2026, 2),
+  20,
+);
+
+// Mês civil com 23 dias úteis (dezembro/2026), mas só 3 dias lançados
+// até agora: 2 bons (8h) e 1 mau (falta injustificada, dia inteiro,
+// hours_worked guardado a 8 pela convenção da Migração 0019 — não é o
+// hours_worked que decide, é o entry_type !== 'work'). Com o total
+// fornecido, o valor de partida é 23 dias, menos só o 1 dia mau = 22.
+const partialMonthMealEntries: TimeEntry[] = [
+  { id: 'twd1', user_id: 'u', entry_date: '2026-12-01', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' },
+  { id: 'twd2', user_id: 'u', entry_date: '2026-12-02', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' },
+  { id: 'twd3', user_id: 'u', entry_date: '2026-12-03', entry_type: 'unjustified_absence', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' },
+];
+const totalWeekdaysSettings = baseSettings({ meal_allowance_daily_value: 9.5, meal_allowance_monthly_cap: 0 });
+const totalWeekdaysPayslip = calculatePayslip({
+  entries: [],
+  mealAllowanceEntries: partialMonthMealEntries,
+  mealAllowanceTotalWeekdays: countWeekdaysInMonth(2026, 12),
+  settings: totalWeekdaysSettings,
+  referenceMonth: 12,
+});
+check(
+  'Com mealAllowanceTotalWeekdays: parte de 23 dias, só 3 lançados (2 bons + 1 falta de dia inteiro) = 23-1=22 dias × 9,50€ = 209,00€',
+  totalWeekdaysPayslip.gross.mealAllowance,
+  22 * 9.5,
+);
+check(
+  'mealAllowanceDaysInPeriod reflete os 22 dias (total menos só o dia mau, não os dias ainda não lançados)',
+  totalWeekdaysPayslip.gross.mealAllowanceDaysInPeriod,
+  22,
+);
+
+// Nenhum dia lançado ainda (início do mês): o valor total já aparece
+// por inteiro, em vez de 0€ — esta é a mudança de comportamento pedida
+// por Ricardo (antes, sem dias lançados, dava sempre 0€).
+const noEntriesYetPayslip = calculatePayslip({
+  entries: [],
+  mealAllowanceEntries: [],
+  mealAllowanceTotalWeekdays: countWeekdaysInMonth(2026, 12),
+  settings: totalWeekdaysSettings,
+  referenceMonth: 12,
+});
+check(
+  'Nenhum dia lançado ainda, mas mealAllowanceTotalWeekdays fornecido: alimentação já aparece com o total do mês (23×9,50€=218,50€), não 0€',
+  noEntriesYetPayslip.gross.mealAllowance,
+  23 * 9.5,
+);
+
+// Dia de semana com <8h (saída antecipada, por exemplo) também perde o
+// direito, mesmo sem ser falta de dia inteiro — mesma regra da
+// Migração 0022, agora combinada com o total.
+const partialDayMealEntries: TimeEntry[] = [
+  { id: 'twd4', user_id: 'u', entry_date: '2026-12-01', entry_type: 'work', hours_worked: 5, unjustified_absence_hours: 3, notes: null, created_at: '', updated_at: '' },
+];
+const partialDayPayslip = calculatePayslip({
+  entries: [],
+  mealAllowanceEntries: partialDayMealEntries,
+  mealAllowanceTotalWeekdays: countWeekdaysInMonth(2026, 12),
+  settings: totalWeekdaysSettings,
+  referenceMonth: 12,
+});
+check(
+  'Dia de semana com <8h (saída antecipada) também desconta do total: 23-1=22 dias × 9,50€ = 209,00€',
+  partialDayPayslip.gross.mealAllowance,
+  22 * 9.5,
+);
+
+// Regressão: sem mealAllowanceTotalWeekdays, mesmo com mealAllowanceEntries
+// preenchido, continua a cair na contagem antiga (comportamento das
+// Migrações 0021/0022 inalterado para quem ainda não passar o novo
+// parâmetro).
+const noTotalWeekdaysPayslip = calculatePayslip({
+  entries: [],
+  mealAllowanceEntries: partialMonthMealEntries,
+  settings: totalWeekdaysSettings,
+  referenceMonth: 12,
+});
+check(
+  "Sem mealAllowanceTotalWeekdays: regressão — volta à contagem antiga (só os 2 dias work de 8h confirmados) = 2×9,50€ = 19,00€",
+  noTotalWeekdaysPayslip.gross.mealAllowance,
+  19,
 );
 
 console.log('\n--- Migração 0020 (03/11/2026): redução intercalar de IRS num mês selecionável ---');
