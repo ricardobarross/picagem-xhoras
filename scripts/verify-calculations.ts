@@ -741,10 +741,17 @@ console.log('\n--- Migração 0022 (27/11/2026): alimentação pelo MÊS CIVIL +
 
 // Pedido por Ricardo (27/11/2026): "Você deve por o valor total de
 // alimentação do mês, e descontar só os dias que não deram direito
-// (dias em falta, ou dias incompletos de 8 horas)". Confirmado: a base
-// são os dias úteis do mês (equivalente a contar os dias QUALIFICADOS,
-// ver comentário em calculatePayslip) e QUALQUER dia <8h perde o
-// direito, não só falta injustificada.
+// (dias em falta, ou dias incompletos de 8 horas)". Confirmado:
+// (1) a alimentação normal é sempre pelo MÊS CIVIL (dia 1 ao último
+// dia) do mês que dá nome ao período/recibo — "os períodos editáveis
+// são só para horas extras e alimentação extra"; (2) QUALQUER dia <8h
+// perde o direito, não só falta injustificada.
+//
+// Nota: uma primeira tentativa desta mudança foi revertida no mesmo
+// dia por parecer causar uma regressão (a alimentação desaparecia no
+// início de um período novo), mas Ricardo confirmou que isso é
+// comportamento ESPERADO (0€ nos primeiros dias de cada mês civil, até
+// haver registos desse mês) — reposta depois dessa confirmação.
 
 // 1) A condição de exclusão mudou mesmo sem passar mealAllowanceEntries
 // (fallback para `entries`): um dia com saída antecipada mas falta
@@ -797,7 +804,22 @@ check(
   40,
 );
 
-// 3) Sem mealAllowanceEntries, cai para `entries` (comportamento
+// 3) Mês civil que ainda não tem nenhum registo (início de período
+// novo, por exemplo) dá 0€ — comportamento esperado confirmado por
+// Ricardo, não um bug.
+const emptyCivilMonthPayslip = calculatePayslip({
+  entries: civilMonthPeriodEntries,
+  mealAllowanceEntries: [],
+  settings: civilMonthSettings,
+  referenceMonth: 9,
+});
+check(
+  'Mês civil sem nenhum registo ainda: alimentação = 0€ (esperado no início do mês, não um bug)',
+  emptyCivilMonthPayslip.gross.mealAllowance,
+  0,
+);
+
+// 4) Sem mealAllowanceEntries, cai para `entries` (comportamento
 // inalterado para quem ainda não tem a nova query do mês civil).
 const civilMonthFallbackPayslip = calculatePayslip({
   entries: civilMonthMealEntries,

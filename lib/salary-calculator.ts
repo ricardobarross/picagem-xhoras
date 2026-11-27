@@ -617,14 +617,13 @@ export function calculatePayslip(params: {
   // IRS já resolvida (ver resolveIrsReduction) — 0/omitido = sem
   // redução, comportamento inalterado.
   irsReductionPercentage?: number;
-  // Migração 0022 (27/11/2026): registos do MÊS CIVIL (não do período de
-  // pagamento) usados só para a alimentação — pedido por Ricardo: "o
-  // valor total de alimentação do mês, e descontar só os dias que não
-  // deram direito" (dias em falta ou com menos de 8h), com o mês civil
-  // como base (não o período de apuração de horas extra, que continua
-  // intocado — decisão da Migração 0018 mantida para tudo o resto).
-  // Omitido/undefined = cai para `entries` (período), comportamento
-  // inalterado para quem não passar este novo parâmetro.
+  // Migração 0022 (27/11/2026, reinstaurada no mesmo dia após
+  // confirmação de Ricardo): registos do MÊS CIVIL (dia 1 ao último dia
+  // do mês que dá nome ao período/recibo, ou seja o mês de FIM do
+  // período — "os períodos editáveis são só para horas extras e
+  // alimentação extra, a alimentação normal é sempre de 01 a 30").
+  // Omitido/undefined = cai para `entries` (período), para não quebrar
+  // chamadas antigas sem esta query.
   mealAllowanceEntries?: TimeEntry[];
 }): PayslipSummary {
   const {
@@ -654,15 +653,24 @@ export function calculatePayslip(params: {
   // (overtimeDays, migração 0015 regra 3) — não soma também à
   // alimentação normal, e um dia com falta parcial não conta como
   // presença completa.
-  // Migração 0022 (27/11/2026): a fonte passa a ser o MÊS CIVIL
-  // (mealAllowanceEntries) quando fornecido — caso contrário cai para
-  // `entries` (período), comportamento inalterado. A condição de
-  // exclusão também mudou: já não é só falta injustificada, é QUALQUER
-  // dia com menos de 8h trabalhadas (falta justificada, baixa parcial,
-  // saída antecipada, etc.) — confirmado por Ricardo: "qualquer dia <8h
-  // perde o direito". Um dia de semana sem registo nenhum no mês
-  // simplesmente não entra no Set (não conta), o que dá o mesmo
-  // resultado que "todos os dias úteis do mês menos os sem direito".
+  // Migração 0022 (27/11/2026): fonte passa a ser o MÊS CIVIL
+  // (mealAllowanceEntries) quando fornecido — confirmado por Ricardo:
+  // "a alimentação é de 01 a 30, os períodos editáveis são só para
+  // horas extras e alimentação extra". Sem este parâmetro, cai para
+  // `entries` (período) — comportamento inalterado para quem ainda não
+  // tiver a nova query. A condição de exclusão também mudou: já não é
+  // só falta injustificada, é QUALQUER dia com menos de 8h trabalhadas
+  // (falta justificada, baixa parcial, saída antecipada, etc.) —
+  // confirmado por Ricardo: "qualquer dia <8h perde o direito".
+  //
+  // Nota (27/11/2026): uma primeira tentativa desta mudança foi
+  // revertida no mesmo dia por parecer um bug — a alimentação
+  // desaparecia no início de um período novo (dias já lançados ainda
+  // no mês civil anterior ao referenceMonth). Ricardo confirmou que
+  // isso é COMPORTAMENTO CORRETO, não um bug: no início de um mês
+  // civil novo é normal a alimentação começar em 0€ e ir subindo à
+  // medida que os dias desse mês são lançados — por isso a mudança foi
+  // reposta.
   const mealAllowanceDaysInPeriod = new Set(
     (mealAllowanceEntries ?? entries)
       .filter((e) => {

@@ -115,12 +115,13 @@ export default async function DashboardPage({
 
   const periodYear = period.end.getFullYear();
 
-  // Migração 0022 (27/11/2026): a alimentação passa a ser apurada pelo
-  // MÊS CIVIL do fim do período (referenceMonth/periodYear), não pelo
-  // período de apuração de horas extra — pedido por Ricardo. Calculado
-  // aqui (precisa de referenceMonth, que só existe depois do período
-  // estar resolvido) e usado só para buscar os registos desse mês civil
-  // abaixo; o período de horas extra continua inalterado (Migração 0018).
+  // Migração 0022 (27/11/2026): a alimentação normal segue sempre o MÊS
+  // CIVIL (dia 1 ao último dia) do mês que dá nome ao período/recibo —
+  // confirmado por Ricardo: "a alimentação é de 01 a 30, os períodos
+  // editáveis são só para horas extras e alimentação extra". Calculado
+  // aqui (precisa de referenceMonth, por isso movido para antes do
+  // bloco de queries) e usado só para a query do mês civil abaixo; o
+  // período de horas extra (periodStart/periodEnd) continua inalterado.
   const referenceMonth = period.end.getMonth() + 1;
   const civilMonthStart = toDateOnlyString(new Date(periodYear, referenceMonth - 1, 1));
   const civilMonthEnd = toDateOnlyString(new Date(periodYear, referenceMonth, 0));
@@ -245,15 +246,21 @@ export default async function DashboardPage({
       total: 0,
     });
   }
-  if (payslip.gross.mealAllowance > 0) {
+  // Migração 0022 (27/11/2026): a linha aparece sempre que o utilizador
+  // tem o subsídio de alimentação configurado, mesmo com total 0€ — com
+  // a alimentação agora pelo mês civil, 0€ é normal/esperado nos
+  // primeiros dias de cada mês (ainda não há registos desse mês) e
+  // esconder a linha por completo pareceu um bug a Ricardo ("Sumiu o
+  // subsídio de alimentação?"). Antes só aparecia com mealAllowance > 0.
+  if (payslip.gross.mealAllowance > 0 || (typedSettings.meal_allowance_daily_value ?? 0) > 0) {
     remuneracaoRows.push({
       label: 'Sub. de Refeição',
       // Migração 0021 (02/11/2026): usa a contagem de dias que a app
       // efetivamente usou para calcular mealAllowance (só dias de semana
       // completos), em vez de recalcular aqui uma contagem diferente e
       // desatualizada (que incluía sábados/domingos trabalhados).
-      qty: payslip.gross.mealAllowanceDaysInPeriod > 0 ? String(payslip.gross.mealAllowanceDaysInPeriod) : undefined,
-      unit: payslip.gross.mealAllowanceDaysInPeriod > 0 ? typedSettings.meal_allowance_daily_value || 0 : undefined,
+      qty: String(payslip.gross.mealAllowanceDaysInPeriod),
+      unit: typedSettings.meal_allowance_daily_value || 0,
       total: payslip.gross.mealAllowance,
     });
   }
