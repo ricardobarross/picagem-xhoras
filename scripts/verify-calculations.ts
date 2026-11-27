@@ -737,6 +737,79 @@ check(
 );
 check('Recibo Nº 1706: sem excedente redirecionado para a Gratificação (não bate no teto)', recibo1706Payslip.gross.mealAllowanceExcess, 0);
 
+console.log('\n--- Migração 0022 (27/11/2026): alimentação pelo MÊS CIVIL + qualquer dia <8h perde o direito ---');
+
+// Pedido por Ricardo (27/11/2026): "Você deve por o valor total de
+// alimentação do mês, e descontar só os dias que não deram direito
+// (dias em falta, ou dias incompletos de 8 horas)". Confirmado: a base
+// são os dias úteis do mês (equivalente a contar os dias QUALIFICADOS,
+// ver comentário em calculatePayslip) e QUALQUER dia <8h perde o
+// direito, não só falta injustificada.
+
+// 1) A condição de exclusão mudou mesmo sem passar mealAllowanceEntries
+// (fallback para `entries`): um dia com saída antecipada mas falta
+// JUSTIFICADA (unjustified_absence_hours: 0) já não conta, porque agora
+// a regra olha só para hours_worked < 8.
+const justifiedShortDayEntries: TimeEntry[] = [
+  ...weekdayOnlyEntries,
+  { id: 'jsd1', user_id: 'u', entry_date: '2026-09-29', entry_type: 'work', hours_worked: 2, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' }, // saída antecipada com justificação
+];
+const justifiedShortDayPayslip = calculatePayslip({
+  entries: justifiedShortDayEntries,
+  settings: weekdayOnlySettings,
+  referenceMonth: 9,
+});
+check(
+  'Dia <8h com falta JUSTIFICADA (não só injustificada) também perde o direito: continua 5×9,50€=47,50€, não 6×9,50€',
+  justifiedShortDayPayslip.gross.mealAllowance,
+  47.5,
+);
+
+// 2) mealAllowanceEntries (mês civil) manda na alimentação,
+// independentemente do que está em `entries` (período de apuração de
+// horas extra) — confirma que a base de dias passou a ser o mês civil.
+const civilMonthSettings = baseSettings({ meal_allowance_daily_value: 10, meal_allowance_monthly_cap: 0 });
+// `entries`: período de apuração de horas extra, só 2 dias trabalhados
+// (ficariam 20€ de alimentação pela regra antiga).
+const civilMonthPeriodEntries: TimeEntry[] = [
+  { id: 'cmp1', user_id: 'u', entry_date: '2026-09-21', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' },
+  { id: 'cmp2', user_id: 'u', entry_date: '2026-09-22', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' },
+];
+// `mealAllowanceEntries`: mês civil completo (setembro/2026), 4 dias de
+// semana trabalhados com 8h + 1 dia de semana incompleto (6h, perde o
+// direito) — só os 4 completos devem contar.
+const civilMonthMealEntries: TimeEntry[] = [
+  { id: 'cmm1', user_id: 'u', entry_date: '2026-09-01', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' }, // terça
+  { id: 'cmm2', user_id: 'u', entry_date: '2026-09-02', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' }, // quarta
+  { id: 'cmm3', user_id: 'u', entry_date: '2026-09-03', entry_type: 'work', hours_worked: 6, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' }, // quinta, dia incompleto — perde o direito
+  { id: 'cmm4', user_id: 'u', entry_date: '2026-09-04', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' }, // sexta
+  { id: 'cmm5', user_id: 'u', entry_date: '2026-09-28', entry_type: 'work', hours_worked: 8, unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '' }, // segunda
+];
+const civilMonthPayslip = calculatePayslip({
+  entries: civilMonthPeriodEntries,
+  mealAllowanceEntries: civilMonthMealEntries,
+  settings: civilMonthSettings,
+  referenceMonth: 9,
+});
+check(
+  'Alimentação usa mealAllowanceEntries (mês civil, 4 dias completos de 5) = 4×10€ = 40€, ignora os 2 dias de `entries` (período)',
+  civilMonthPayslip.gross.mealAllowance,
+  40,
+);
+
+// 3) Sem mealAllowanceEntries, cai para `entries` (comportamento
+// inalterado para quem ainda não tem a nova query do mês civil).
+const civilMonthFallbackPayslip = calculatePayslip({
+  entries: civilMonthMealEntries,
+  settings: civilMonthSettings,
+  referenceMonth: 9,
+});
+check(
+  'Sem mealAllowanceEntries: cai para `entries` — mesmos 4 dias completos = 40€',
+  civilMonthFallbackPayslip.gross.mealAllowance,
+  40,
+);
+
 console.log('\n--- Migração 0020 (03/11/2026): redução intercalar de IRS num mês selecionável ---');
 
 const irsReductionOverrides2026: IrsReductionOverride[] = [

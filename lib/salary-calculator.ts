@@ -617,8 +617,25 @@ export function calculatePayslip(params: {
   // IRS já resolvida (ver resolveIrsReduction) — 0/omitido = sem
   // redução, comportamento inalterado.
   irsReductionPercentage?: number;
+  // Migração 0022 (27/11/2026): registos do MÊS CIVIL (não do período de
+  // pagamento) usados só para a alimentação — pedido por Ricardo: "o
+  // valor total de alimentação do mês, e descontar só os dias que não
+  // deram direito" (dias em falta ou com menos de 8h), com o mês civil
+  // como base (não o período de apuração de horas extra, que continua
+  // intocado — decisão da Migração 0018 mantida para tudo o resto).
+  // Omitido/undefined = cai para `entries` (período), comportamento
+  // inalterado para quem não passar este novo parâmetro.
+  mealAllowanceEntries?: TimeEntry[];
 }): PayslipSummary {
-  const { entries, settings, brackets = [], referenceMonth, subsidyMonths, irsReductionPercentage = 0 } = params;
+  const {
+    entries,
+    settings,
+    brackets = [],
+    referenceMonth,
+    subsidyMonths,
+    irsReductionPercentage = 0,
+    mealAllowanceEntries,
+  } = params;
 
   // Bug confirmado (investigação de 05-06/10/2026, corrigido em 19/10/2026):
   // contava TODOS os tipos de registo (incluindo faltas/baixa), inflando a
@@ -637,13 +654,22 @@ export function calculatePayslip(params: {
   // (overtimeDays, migração 0015 regra 3) — não soma também à
   // alimentação normal, e um dia com falta parcial não conta como
   // presença completa.
+  // Migração 0022 (27/11/2026): a fonte passa a ser o MÊS CIVIL
+  // (mealAllowanceEntries) quando fornecido — caso contrário cai para
+  // `entries` (período), comportamento inalterado. A condição de
+  // exclusão também mudou: já não é só falta injustificada, é QUALQUER
+  // dia com menos de 8h trabalhadas (falta justificada, baixa parcial,
+  // saída antecipada, etc.) — confirmado por Ricardo: "qualquer dia <8h
+  // perde o direito". Um dia de semana sem registo nenhum no mês
+  // simplesmente não entra no Set (não conta), o que dá o mesmo
+  // resultado que "todos os dias úteis do mês menos os sem direito".
   const mealAllowanceDaysInPeriod = new Set(
-    entries
+    (mealAllowanceEntries ?? entries)
       .filter((e) => {
         if (e.entry_type !== 'work') return false;
         const category = getDayCategory(e.entry_date);
         if (category === 'saturday' || category === 'sunday') return false;
-        if ((e.unjustified_absence_hours ?? 0) > 0) return false;
+        if ((e.hours_worked ?? 0) < 8) return false;
         return true;
       })
       .map((e) => e.entry_date),

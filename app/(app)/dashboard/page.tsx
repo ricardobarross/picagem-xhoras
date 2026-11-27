@@ -115,23 +115,45 @@ export default async function DashboardPage({
 
   const periodYear = period.end.getFullYear();
 
-  const [{ data: entries }, { data: brackets }, { data: subsidyOverrides }, { data: irsReductionOverrides }] =
-    await Promise.all([
-      supabase
-        .from('time_entries')
-        .select('*')
-        .eq('user_id', user.id)
-        .gte('entry_date', periodStart)
-        .lte('entry_date', periodEnd),
-      supabase.from('irs_tax_brackets').select('*').eq('user_settings_id', typedSettings.id),
-      supabase.from('subsidy_payment_overrides').select('*').eq('user_id', user.id).eq('reference_year', periodYear),
-      // Migração 0020 (03/11/2026): redução intercalar de IRS num mês
-      // selecionável (ex: Novembro/2026, -50%) — sem registo para o
-      // ano/mês do período, resolveIrsReduction devolve 0 (sem redução).
-      supabase.from('irs_reduction_overrides').select('*').eq('user_id', user.id).eq('reference_year', periodYear),
-    ]);
+  // Migração 0022 (27/11/2026): a alimentação passa a ser apurada pelo
+  // MÊS CIVIL do fim do período (referenceMonth/periodYear), não pelo
+  // período de apuração de horas extra — pedido por Ricardo. Calculado
+  // aqui (precisa de referenceMonth, que só existe depois do período
+  // estar resolvido) e usado só para buscar os registos desse mês civil
+  // abaixo; o período de horas extra continua inalterado (Migração 0018).
+  const referenceMonth = period.end.getMonth() + 1;
+  const civilMonthStart = toDateOnlyString(new Date(periodYear, referenceMonth - 1, 1));
+  const civilMonthEnd = toDateOnlyString(new Date(periodYear, referenceMonth, 0));
+
+  const [
+    { data: entries },
+    { data: mealAllowanceEntriesData },
+    { data: brackets },
+    { data: subsidyOverrides },
+    { data: irsReductionOverrides },
+  ] = await Promise.all([
+    supabase
+      .from('time_entries')
+      .select('*')
+      .eq('user_id', user.id)
+      .gte('entry_date', periodStart)
+      .lte('entry_date', periodEnd),
+    supabase
+      .from('time_entries')
+      .select('*')
+      .eq('user_id', user.id)
+      .gte('entry_date', civilMonthStart)
+      .lte('entry_date', civilMonthEnd),
+    supabase.from('irs_tax_brackets').select('*').eq('user_settings_id', typedSettings.id),
+    supabase.from('subsidy_payment_overrides').select('*').eq('user_id', user.id).eq('reference_year', periodYear),
+    // Migração 0020 (03/11/2026): redução intercalar de IRS num mês
+    // selecionável (ex: Novembro/2026, -50%) — sem registo para o
+    // ano/mês do período, resolveIrsReduction devolve 0 (sem redução).
+    supabase.from('irs_reduction_overrides').select('*').eq('user_id', user.id).eq('reference_year', periodYear),
+  ]);
 
   const typedEntries = (entries ?? []) as TimeEntry[];
+  const typedMealAllowanceEntries = (mealAllowanceEntriesData ?? []) as TimeEntry[];
 
   const subsidyMonths = resolveSubsidyMonths(
     typedSettings,
@@ -139,7 +161,6 @@ export default async function DashboardPage({
     periodYear,
   );
 
-  const referenceMonth = period.end.getMonth() + 1;
   const irsReductionPercentage = resolveIrsReduction(
     (irsReductionOverrides ?? []) as IrsReductionOverride[],
     periodYear,
@@ -153,6 +174,7 @@ export default async function DashboardPage({
     referenceMonth,
     subsidyMonths,
     irsReductionPercentage,
+    mealAllowanceEntries: typedMealAllowanceEntries,
   });
 
   const rateMissing = isEffective
