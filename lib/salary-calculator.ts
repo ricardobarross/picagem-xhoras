@@ -93,6 +93,12 @@ export interface GrossBreakdown {
   mealAllowanceExcess: number;
   holidaySubsidy: number;
   christmasSubsidy: number;
+  // Migração 0024 (27/11/2026): fator de proporção aplicado aos subsídios
+  // de férias/Natal no ano de admissão (ver calculateAdmissionProrationFactor).
+  // 1 = ano completo (sem data de admissão preenchida, ou admitido em ano
+  // anterior) — comportamento inalterado. < 1 só no ano em que a pessoa
+  // entrou na empresa a meio do ano.
+  subsidyProrationFactor: number;
   contractRegime: 'effective' | 'hourly';
 
   // Faltas/baixa (só têm efeito no regime efetivo — confirmado com recibos
@@ -254,6 +260,32 @@ export function resolveIrsReduction(
 // 2–3. Rendimento bruto
 // ---------------------------------------------------------------------
 
+// Migração 0024 (27/11/2026): fator de proporção dos subsídios de
+// férias/Natal no ano de admissão (Art. 263º CT). Pedido por Ricardo
+// para o caso do amigo dele, admitido a 02/11/2026 na M3T — confirmado:
+// meses inteiros desde a admissão até 31/12, com corte no dia 15 (o mês
+// de admissão conta como completo se a entrada foi até ao dia 15
+// inclusive; depois disso só conta a partir do mês seguinte). Sem data
+// preenchida, ou admissão em ano anterior ao `year` pedido, devolve 1
+// (ano completo, comportamento inalterado). Admissão em ano POSTERIOR
+// ao `year` pedido devolve 0 (ainda não trabalhava nesse ano).
+export function calculateAdmissionProrationFactor(
+  admissionDate: string | null | undefined,
+  year: number,
+): number {
+  if (!admissionDate) return 1;
+  const parsed = new Date(`${admissionDate}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return 1;
+  const admissionYear = parsed.getFullYear();
+  if (admissionYear < year) return 1;
+  if (admissionYear > year) return 0;
+  const admissionMonth = parsed.getMonth() + 1; // 1 a 12
+  const admissionDay = parsed.getDate();
+  const firstCountedMonth = admissionDay <= 15 ? admissionMonth : admissionMonth + 1;
+  const monthsCounted = 12 - firstCountedMonth + 1;
+  return Math.max(0, Math.min(12, monthsCounted)) / 12;
+}
+
 export function calculateGrossBreakdown(
   hours: HoursBreakdown,
   settings: UserSettings,
@@ -275,6 +307,9 @@ export function calculateGrossBreakdown(
   // mesmos (comportamento inalterado quando não especificado).
   // calculatePayslip passa uma contagem própria (ver mais abaixo).
   mealAllowanceDaysInPeriod: number = daysWorkedInPeriod,
+  // Migração 0024 (27/11/2026): ver calculateAdmissionProrationFactor.
+  // 1 = sem proporção (comportamento inalterado).
+  subsidyProrationFactor: number = 1,
 ): GrossBreakdown {
   const isEffective = settings.contract_regime === 'effective';
 
@@ -357,10 +392,10 @@ export function calculateGrossBreakdown(
     let christmasSubsidy = 0;
     if (referenceMonth !== undefined) {
       if (referenceMonth === subsidyMonths.holiday) {
-        holidaySubsidy = baseSalary; // A empresa paga apenas sobre o base
+        holidaySubsidy = baseSalary * subsidyProrationFactor; // A empresa paga apenas sobre o base
       }
       if (referenceMonth === subsidyMonths.christmas) {
-        christmasSubsidy = baseSalary; // A empresa paga apenas sobre o base
+        christmasSubsidy = baseSalary * subsidyProrationFactor; // A empresa paga apenas sobre o base
       }
     }
 
@@ -417,6 +452,7 @@ export function calculateGrossBreakdown(
       mealAllowanceExcess,
       holidaySubsidy,
       christmasSubsidy,
+      subsidyProrationFactor,
       contractRegime: 'effective',
       unjustifiedAbsenceHours: absences.unjustifiedAbsenceHours,
       unjustifiedAbsenceDeduction,
@@ -475,6 +511,7 @@ export function calculateGrossBreakdown(
     mealAllowanceExcess: 0,
     holidaySubsidy: 0,
     christmasSubsidy: 0,
+    subsidyProrationFactor: 1,
     contractRegime: 'hourly',
     // Faltas/baixa só têm efeito no regime efetivo (ver comentário em
     // GrossBreakdown) — no regime horista quem não trabalha simplesmente
@@ -624,6 +661,11 @@ export function calculatePayslip(params: {
   settings: UserSettings;
   brackets?: IrsTaxBracket[];
   referenceMonth?: number; // 1 a 12
+  // Migração 0024 (27/11/2026): ano civil do período, para proporcionar
+  // os subsídios de férias/Natal no ano de admissão (ver
+  // calculateAdmissionProrationFactor). Omitido = sem proporção (1),
+  // comportamento inalterado.
+  referenceYear?: number;
   subsidyMonths?: { holiday: number; christmas: number };
   // Migração 0020 (03/11/2026): percentagem de redução intercalar de
   // IRS já resolvida (ver resolveIrsReduction) — 0/omitido = sem
@@ -655,11 +697,21 @@ export function calculatePayslip(params: {
     settings,
     brackets = [],
     referenceMonth,
+    referenceYear,
     subsidyMonths,
     irsReductionPercentage = 0,
     mealAllowanceEntries,
     mealAllowanceTotalWeekdays,
   } = params;
+
+  // Migração 0024 (27/11/2026): fator de proporção dos subsídios de
+  // férias/Natal no ano de admissão. Sem referenceYear, assume 1 (sem
+  // proporção) — comportamento inalterado para quem ainda não passar o
+  // novo parâmetro.
+  const subsidyProrationFactor =
+    referenceYear !== undefined
+      ? calculateAdmissionProrationFactor(settings.admission_date, referenceYear)
+      : 1;
 
   // Bug confirmado (investigação de 05-06/10/2026, corrigido em 19/10/2026):
   // contava TODOS os tipos de registo (incluindo faltas/baixa), inflando a
@@ -734,6 +786,7 @@ export function calculatePayslip(params: {
         absences,
         subsidyMonths,
         mealAllowanceDaysInPeriod,
+        subsidyProrationFactor,
       )
     : calculateGrossBreakdown(
         hours,
@@ -743,6 +796,7 @@ export function calculatePayslip(params: {
         absences,
         undefined,
         mealAllowanceDaysInPeriod,
+        subsidyProrationFactor,
       );
   const deductions = calculateDeductions(gross, settings, brackets, irsReductionPercentage);
 

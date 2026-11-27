@@ -84,6 +84,11 @@ export type UserSettings = {
   christmas_subsidy_month: number; // 11 = Novembro, etc.
   subsidy_mode: SubsidyMode;
 
+  // Migração 0024 (27/11/2026): data de admissão na empresa, para
+  // proporcionar os subsídios de férias e de Natal no ano de admissão
+  // (Art. 263º CT). null = ano completo (comportamento inalterado).
+  admission_date: string | null;
+
   // Tarifário (usado no modo horista): dia útil é o valor base; sábado = dia útil + extra; domingo
   // = dia útil × multiplicador (por defeito 2, ou seja, o dobro).
   weekday_rate: number;

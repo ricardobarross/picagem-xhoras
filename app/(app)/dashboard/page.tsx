@@ -179,6 +179,7 @@ export default async function DashboardPage({
     settings: typedSettings,
     brackets: (brackets ?? []) as IrsTaxBracket[],
     referenceMonth,
+    referenceYear: periodYear,
     subsidyMonths,
     irsReductionPercentage,
     mealAllowanceEntries: typedMealAllowanceEntries,
@@ -288,15 +289,21 @@ export default async function DashboardPage({
       total: payslip.gross.mealAllowanceExcess,
     });
   }
+  // Migração 0024 (27/11/2026): nota de proporção quando a admissão foi
+  // a meio do ano (Art. 263º CT) — ver calculateAdmissionProrationFactor.
+  const subsidyProrationNote =
+    payslip.gross.subsidyProrationFactor < 1
+      ? ` — proporcional (${Math.round(payslip.gross.subsidyProrationFactor * 12)}/12, admissão a meio do ano)`
+      : '';
   if (payslip.gross.holidaySubsidy > 0) {
     remuneracaoRows.push({
-      label: `Subsídio de Férias (pago em ${monthNamePt(subsidyMonths.holiday)})`,
+      label: `Subsídio de Férias (pago em ${monthNamePt(subsidyMonths.holiday)})${subsidyProrationNote}`,
       total: payslip.gross.holidaySubsidy,
     });
   }
   if (payslip.gross.christmasSubsidy > 0) {
     remuneracaoRows.push({
-      label: `Subsídio de Natal (pago em ${monthNamePt(subsidyMonths.christmas)})`,
+      label: `Subsídio de Natal (pago em ${monthNamePt(subsidyMonths.christmas)})${subsidyProrationNote}`,
       total: payslip.gross.christmasSubsidy,
     });
   }

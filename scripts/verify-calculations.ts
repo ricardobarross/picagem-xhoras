@@ -13,6 +13,7 @@ import {
   calculatePayslip,
   resolveIrsReduction,
   countWeekdaysInMonth,
+  calculateAdmissionProrationFactor,
 } from '../lib/salary-calculator';
 import { formatHours, getDayCategory, isPortugueseHoliday, getPortugueseHolidays } from '../lib/time-utils';
 import { auditContractLosses } from '../lib/loss-calculator';
@@ -51,6 +52,7 @@ function baseSettings(overrides: Partial<UserSettings> = {}): UserSettings {
     holiday_subsidy_month: 1,
     christmas_subsidy_month: 11,
     subsidy_mode: 'full_in_month',
+    admission_date: null,
     weekday_rate: 10,
     saturday_extra_per_hour: 2,
     sunday_multiplier: 2,
@@ -434,7 +436,7 @@ const setembroRecibo = {
   totalTaxable: 4775, totalNonTaxable: 0, totalGross: 4775,
   ssTaxableBase: 3150, weekendIncome: 0, weekendDeclared: true,
   baseSalary: 1500, fixedBonus: 0, overtimeIncome: 0, overtimeBonusHours: 0, extraMealsIncome: 0, mealAllowanceExcess: 0,
-  holidaySubsidy: 1500, christmasSubsidy: 0, contractRegime: 'effective' as const,
+  holidaySubsidy: 1500, christmasSubsidy: 0, subsidyProrationFactor: 1, contractRegime: 'effective' as const,
   unjustifiedAbsenceHours: 0, unjustifiedAbsenceDeduction: 0, sickLeaveDays: 0, sickLeaveDeduction: 0,
   justifiedAbsenceDays: 0,
 };
@@ -1049,6 +1051,96 @@ check(
 checkTrue(
   'calculatePayslip com redução de 50%: o IRS pago é menor do que sem redução',
   payslipWithReduction.deductions.irs < payslipNoReduction.deductions.irs,
+);
+
+console.log('\n--- Migração 0024 (27/11/2026): data de admissão proporciona os subsídios de férias/Natal no ano de admissão ---');
+
+check(
+  'calculateAdmissionProrationFactor: sem data de admissão, devolve 1 (ano completo)',
+  calculateAdmissionProrationFactor(null, 2026),
+  1,
+);
+check(
+  'calculateAdmissionProrationFactor: admissão em ano anterior, devolve 1 (ano completo)',
+  calculateAdmissionProrationFactor('2020-05-10', 2026),
+  1,
+);
+check(
+  'calculateAdmissionProrationFactor: admissão em ano posterior ao pedido, devolve 0',
+  calculateAdmissionProrationFactor('2027-01-05', 2026),
+  0,
+);
+check(
+  'calculateAdmissionProrationFactor: admissão a 02/11/2026 (dia <= 15) conta novembro inteiro — 2/12',
+  calculateAdmissionProrationFactor('2026-11-02', 2026),
+  2 / 12,
+);
+check(
+  'calculateAdmissionProrationFactor: admissão a 20/11/2026 (dia > 15) só conta a partir de dezembro — 1/12',
+  calculateAdmissionProrationFactor('2026-11-20', 2026),
+  1 / 12,
+);
+check(
+  'calculateAdmissionProrationFactor: admissão a 15/01/2026 (exatamente no corte, conta) — 12/12',
+  calculateAdmissionProrationFactor('2026-01-15', 2026),
+  1,
+);
+check(
+  'calculateAdmissionProrationFactor: admissão a 31/12/2026 (dia > 15, nenhum mês inteiro sobra) — 0/12',
+  calculateAdmissionProrationFactor('2026-12-31', 2026),
+  0,
+);
+
+const admissionSettings = baseSettings({
+  base_salary: 1500,
+  admission_date: '2026-11-02',
+  holiday_subsidy_month: 1,
+  christmas_subsidy_month: 12,
+});
+
+const payslipSemReferenceYear = calculatePayslip({
+  entries: [],
+  settings: admissionSettings,
+  referenceMonth: 12,
+});
+check(
+  'calculatePayslip sem referenceYear: regressão — subsídio de Natal continua por inteiro (1.500,00€), mesmo com admission_date preenchida',
+  payslipSemReferenceYear.gross.christmasSubsidy,
+  1500,
+);
+check(
+  'calculatePayslip sem referenceYear: subsidyProrationFactor exposto como 1 (sem proporção)',
+  payslipSemReferenceYear.gross.subsidyProrationFactor,
+  1,
+);
+
+const payslipComReferenceYear = calculatePayslip({
+  entries: [],
+  settings: admissionSettings,
+  referenceMonth: 12,
+  referenceYear: 2026,
+});
+check(
+  'calculatePayslip com referenceYear=2026 (ano de admissão): subsídio de Natal proporcional a 2/12 = 250,00€, não 1.500,00€',
+  payslipComReferenceYear.gross.christmasSubsidy,
+  1500 * (2 / 12),
+);
+check(
+  'calculatePayslip com referenceYear: subsidyProrationFactor exposto corretamente (2/12)',
+  payslipComReferenceYear.gross.subsidyProrationFactor,
+  2 / 12,
+);
+
+const payslipAnoSeguinte = calculatePayslip({
+  entries: [],
+  settings: admissionSettings,
+  referenceMonth: 1,
+  referenceYear: 2027,
+});
+check(
+  'calculatePayslip com referenceYear=2027 (ano seguinte ao de admissão): subsídio de férias por inteiro (1.500,00€) — já não é o ano de admissão',
+  payslipAnoSeguinte.gross.holidaySubsidy,
+  1500,
 );
 
 console.log(`\n${failures === 0 ? '✅ Todos os testes passaram.' : `❌ ${failures} teste(s) falharam.`}`);

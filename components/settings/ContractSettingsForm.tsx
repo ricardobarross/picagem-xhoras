@@ -92,6 +92,10 @@ export function ContractSettingsForm({
   const [subsidyMode, setSubsidyMode] = useState<SubsidyMode>(
     initialSettings.subsidy_mode || 'full_in_month',
   );
+  // Migração 0024 (27/11/2026): data de admissão, para proporcionar os
+  // subsídios de férias/Natal no ano de admissão. '' = sem data (ano
+  // completo, comportamento inalterado).
+  const [admissionDate, setAdmissionDate] = useState(initialSettings.admission_date ?? '');
 
   // Subsídio de Alimentação Diário
   const [mealDailyValue, setMealDailyValue] = useState(
@@ -164,6 +168,7 @@ export function ContractSettingsForm({
         holiday_subsidy_month: holidayMonth,
         christmas_subsidy_month: christmasMonth,
         subsidy_mode: subsidyMode,
+        admission_date: admissionDate || null,
         meal_allowance_daily_value: mealVal,
         meal_allowance_monthly_cap: mealCap,
         meal_allowance_payment_method: mealPaymentMethod,
@@ -478,6 +483,24 @@ export function ContractSettingsForm({
                   <option value="duodecimos">Em duodécimos (diluído mensalmente)</option>
                 </select>
                 <span className="text-[11px] text-muted-foreground">Confirma no teu contrato de trabalho</span>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground">
+                  Data de Admissão
+                </label>
+                <input
+                  type="date"
+                  value={admissionDate}
+                  onChange={(e) => setAdmissionDate(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                />
+                <span className="text-[11px] text-muted-foreground">
+                  Opcional. Preenche só no ano em que entraste na empresa — os subsídios de
+                  férias e de Natal desse ano ficam proporcionais (meses inteiros até 31/12,
+                  com o dia 15 como corte). Sem data, os subsídios são sempre calculados como
+                  ano completo.
+                </span>
               </div>
             </div>
           </div>
