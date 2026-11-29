@@ -1143,5 +1143,109 @@ check(
   1500,
 );
 
+console.log('\n--- Migração 0025 (27/11/2026): valor líquido real por hora extra, capta o efeito do escalão de IRS ---');
+
+// Escalões fictícios de 3 níveis, propositadamente simples, para isolar o
+// efeito do "salto de escalão" sem a complexidade da tabela real (que tem
+// um hiato não coberto entre escalões na fixture ricardoRealBrackets acima).
+const stepBrackets: IrsTaxBracket[] = [
+  { id: 'b1', user_settings_id: 's', min_income: 0, max_income: 1000, rate: 10, deduction: 0, scale: 'monthly', dependent_deduction: 0, created_at: '' },
+  { id: 'b2', user_settings_id: 's', min_income: 1000.01, max_income: 2000, rate: 20, deduction: 100, scale: 'monthly', dependent_deduction: 0, created_at: '' },
+  { id: 'b3', user_settings_id: 's', min_income: 2000.01, max_income: null, rate: 30, deduction: 300, scale: 'monthly', dependent_deduction: 0, created_at: '' },
+];
+const overtimeNetSettings = baseSettings({
+  base_salary: 1500,
+  fixed_bonus: 0,
+  overtime_fixed_rate: 20,
+  extra_meal_value: 0,
+  social_security_rate: 11,
+});
+
+// Cenário 1: sem salto de escalão — 10h extras a 20€/h (200€) mantêm o
+// tributável (1.700€) dentro do mesmo escalão (1.000,01–2.000, 20%) em que
+// já estava o Vencimento Base sozinho (1.500€). Esperado: líquido por hora
+// = taxa bruta × (1 − taxa marginal) = 20 × (1 − 0,20) = 16,00€/h.
+const smallOvertimeEntries: TimeEntry[] = weekdayDatesFrom('2026-03-02', 10).map((date, i) => ({
+  id: `so${i}`, user_id: 'u', entry_date: date, entry_type: 'work', hours_worked: 9,
+  unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '',
+}));
+const smallOvertimePayslip = calculatePayslip({
+  entries: smallOvertimeEntries,
+  settings: overtimeNetSettings,
+  brackets: stepBrackets,
+  referenceMonth: 3,
+});
+check(
+  'Sem salto de escalão (tributável fica no mesmo escalão de 20%): líquido por hora extra = 16,00€/h (20€ bruto × (1-20%))',
+  smallOvertimePayslip.overtimeNetHourlyRate,
+  16,
+);
+
+// Cenário 2: COM salto de escalão — 40h extras a 20€/h (800€) empurram o
+// tributável de 1.500€ (escalão de 20%) para 2.300€ (escalão de 30%).
+// IRS sem horas extras: 1.500×0,20-100 = 200,00€. IRS com horas extras:
+// 2.300×0,30-300 = 390,00€. SS não muda (não inclui horas extras no
+// regime efetivo). Líquido extra = (800-190)/40 = 15,25€/h — ABAIXO do
+// que seria sem o salto de escalão (16,00€/h, cenário 1), exatamente o
+// efeito que Ricardo reportou (27/11/2026): "atingi um escalão de
+// desconto maior... minhas horas extras líquidas diminuem o valor".
+const bigOvertimeEntries: TimeEntry[] = weekdayDatesFrom('2026-03-02', 10).map((date, i) => ({
+  id: `bo${i}`, user_id: 'u', entry_date: date, entry_type: 'work', hours_worked: 12,
+  unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '',
+}));
+const bigOvertimePayslip = calculatePayslip({
+  entries: bigOvertimeEntries,
+  settings: overtimeNetSettings,
+  brackets: stepBrackets,
+  referenceMonth: 3,
+});
+check(
+  'Com salto de escalão: líquido por hora extra = 15,25€/h',
+  bigOvertimePayslip.overtimeNetHourlyRate,
+  15.25,
+);
+checkTrue(
+  'O salto de escalão realmente reduz o líquido por hora (15,25€/h < 16,00€/h do cenário sem salto)',
+  bigOvertimePayslip.overtimeNetHourlyRate < smallOvertimePayslip.overtimeNetHourlyRate,
+);
+check(
+  'overtimeNetTotal reflete o valor líquido total atribuível às horas extras (800€ brutos - 190€ de IRS extra = 610,00€)',
+  bigOvertimePayslip.overtimeNetTotal,
+  610,
+);
+
+// Regressão: sem horas extras, overtimeNetHourlyRate fica a 0 (não há
+// nada para dividir/comparar).
+const noOvertimeEntries: TimeEntry[] = weekdayDatesFrom('2026-03-02', 10).map((date, i) => ({
+  id: `no${i}`, user_id: 'u', entry_date: date, entry_type: 'work', hours_worked: 8,
+  unjustified_absence_hours: 0, notes: null, created_at: '', updated_at: '',
+}));
+const noOvertimePayslip = calculatePayslip({
+  entries: noOvertimeEntries,
+  settings: overtimeNetSettings,
+  brackets: stepBrackets,
+  referenceMonth: 3,
+});
+check(
+  'Sem horas extras no período: overtimeNetHourlyRate fica a 0 (regressão)',
+  noOvertimePayslip.overtimeNetHourlyRate,
+  0,
+);
+
+// Regressão: no regime horista, não há bónus de horas extras separado —
+// overtimeNetHourlyRate fica sempre a 0, mesmo havendo horas extras reais.
+const hourlyRegimeSettings = baseSettings({ contract_regime: 'hourly', weekday_rate: 10 });
+const hourlyOvertimePayslip = calculatePayslip({
+  entries: bigOvertimeEntries,
+  settings: hourlyRegimeSettings,
+  brackets: stepBrackets,
+  referenceMonth: 3,
+});
+check(
+  'Regime horista: overtimeNetHourlyRate fica a 0 (conceito só se aplica ao regime efetivo)',
+  hourlyOvertimePayslip.overtimeNetHourlyRate,
+  0,
+);
+
 console.log(`\n${failures === 0 ? '✅ Todos os testes passaram.' : `❌ ${failures} teste(s) falharam.`}`);
 process.exitCode = failures === 0 ? 0 : 1;

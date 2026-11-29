@@ -532,6 +532,24 @@ export default async function DashboardPage({
                 Bateu a meta de 32h, mas o bónus do patrão foi cancelado por falta injustificada no período
               </p>
             )}
+          {/* Migração 0025 (27/11/2026): valor líquido real por hora extra, calculado
+              por diferença (líquido do mês com as horas extras menos sem elas) — capta
+              o efeito do escalão de IRS (a taxa do escalão incide sobre o tributável
+              inteiro, não só o excedente). Pedido por Ricardo: "atingi um escalão de
+              desconto maior... minhas horas extras líquidas diminuem o valor". */}
+          {isEffective && payslip.hours.overtimeHours > 0 && (
+            <p className="col-span-2 sm:col-span-4">
+              Valor líquido real por hora extra:{' '}
+              <strong className="text-primary">
+                <Money value={payslip.overtimeNetHourlyRate} />
+                /h
+              </strong>
+              <span className="ml-1 text-xs text-muted-foreground">
+                (taxa bruta configurada: <Money value={typedSettings.overtime_fixed_rate} />/h — a
+                diferença é o efeito do escalão de IRS deste mês)
+              </span>
+            </p>
+          )}
         </div>
       </Collapsible>
 

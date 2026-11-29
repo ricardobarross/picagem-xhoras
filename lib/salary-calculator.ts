@@ -148,6 +148,23 @@ export interface PayslipSummary {
   gross: GrossBreakdown;
   deductions: DeductionsBreakdown;
   netPay: number;
+  // Migração 0025 (27/11/2026): valor líquido REAL que as horas extras
+  // (reais + bónus do patrão) trouxeram este período, calculado por
+  // diferença — netPay com as horas extras menos netPay SEM elas, tudo o
+  // resto igual — dividido pelo nº de horas. Isto capta automaticamente o
+  // efeito dos escalões de IRS: a tabela de retenção portuguesa aplica a
+  // taxa do escalão sobre TODO o valor tributável, não só sobre o que
+  // ultrapassa o limiar — se as horas extras empurrarem o bruto do mês
+  // para o escalão seguinte, o líquido por hora fica abaixo da taxa bruta
+  // configurada (confirmado com Ricardo, 27/11/2026: "atingi um escalão
+  // de desconto maior... minhas horas extras líquidas diminuem o valor").
+  // 0 no regime horista (não há bónus de horas extras separado nesse
+  // regime) ou quando não há horas extras no período.
+  overtimeNetHourlyRate: number;
+  // Valor líquido total atribuível às horas extras deste período (antes
+  // de dividir pelas horas) — netPay atual menos netPay sem as horas
+  // extras.
+  overtimeNetTotal: number;
 }
 
 // ---------------------------------------------------------------------
@@ -799,11 +816,58 @@ export function calculatePayslip(params: {
         subsidyProrationFactor,
       );
   const deductions = calculateDeductions(gross, settings, brackets, irsReductionPercentage);
+  const netPay = gross.totalGross - deductions.totalDeductions;
+
+  // Migração 0025 (27/11/2026): valor líquido real por hora extra, por
+  // diferença (ver comentário em PayslipSummary). Só faz sentido no
+  // regime efetivo — no regime horista não há uma rubrica de "horas
+  // extras" separada (fim de semana/feriado já são pagos a uma taxa
+  // própria por hora, sem bónus adicional, e horas extras num dia útil
+  // não têm premium nesse regime).
+  let overtimeNetHourlyRate = 0;
+  let overtimeNetTotal = 0;
+  if (settings.contract_regime === 'effective' && hours.overtimeHours > 0) {
+    const baselineHours: HoursBreakdown = { ...hours, overtimeHours: 0, overtimeDays: 0 };
+    const baselineGross = subsidyMonths
+      ? calculateGrossBreakdown(
+          baselineHours,
+          settings,
+          daysWorkedInPeriod,
+          referenceMonth,
+          absences,
+          subsidyMonths,
+          mealAllowanceDaysInPeriod,
+          subsidyProrationFactor,
+        )
+      : calculateGrossBreakdown(
+          baselineHours,
+          settings,
+          daysWorkedInPeriod,
+          referenceMonth,
+          absences,
+          undefined,
+          mealAllowanceDaysInPeriod,
+          subsidyProrationFactor,
+        );
+    const baselineDeductions = calculateDeductions(baselineGross, settings, brackets, irsReductionPercentage);
+    const baselineNetPay = baselineGross.totalGross - baselineDeductions.totalDeductions;
+    // Horas extras reais + horas de bónus do patrão (migração 0015/0019),
+    // que são precisamente as que a diferença acima está a isolar — a
+    // baseline zera hours.overtimeHours, o que já zera overtimeBonusHours
+    // automaticamente (floor(0/32)*8=0), por isso a diferença de bónus
+    // está incluída sem precisar de somar à parte.
+    const effectiveOvertimeHours = hours.overtimeHours + gross.overtimeBonusHours;
+    overtimeNetTotal = Number((netPay - baselineNetPay).toFixed(2));
+    overtimeNetHourlyRate =
+      effectiveOvertimeHours > 0 ? Number((overtimeNetTotal / effectiveOvertimeHours).toFixed(2)) : 0;
+  }
 
   return {
     hours,
     gross,
     deductions,
-    netPay: gross.totalGross - deductions.totalDeductions,
+    netPay,
+    overtimeNetHourlyRate,
+    overtimeNetTotal,
   };
 }
