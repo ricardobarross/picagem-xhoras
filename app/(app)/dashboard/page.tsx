@@ -273,7 +273,13 @@ export default async function DashboardPage({
     });
   }
   if (payslip.gross.transportAllowance > 0) {
-    remuneracaoRows.push({ label: 'Subsídio de Transporte', total: payslip.gross.transportAllowance });
+    remuneracaoRows.push({
+      label:
+        typedSettings.transport_allowance_taxable === false
+          ? 'Subsídio de Transporte (isento)'
+          : 'Subsídio de Transporte',
+      total: payslip.gross.transportAllowance,
+    });
   }
   if (combinedBonusAndExtras > 0) {
     remuneracaoRows.push({ label: 'Gratificação', qty: '1', unit: combinedBonusAndExtras, total: combinedBonusAndExtras });

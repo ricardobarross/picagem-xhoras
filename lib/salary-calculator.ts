@@ -359,6 +359,12 @@ export function calculateGrossBreakdown(
     settings.transport_allowance_frequency === 'daily'
       ? settings.transport_allowance_value * daysWorkedInPeriod
       : settings.transport_allowance_value;
+  // Migração 0026: o subsídio de transporte/combustível pode ser livre de
+  // descontos, como a alimentação. Sem valor gravado (contas antigas) conta
+  // como tributável, que era o comportamento anterior.
+  const transportIsTaxable = settings.transport_allowance_taxable !== false;
+  const taxableTransport = transportIsTaxable ? transportAllowance : 0;
+  const nonTaxableTransport = transportIsTaxable ? 0 : transportAllowance;
 
   if (isEffective) {
     // Sem fallback para um valor "de exemplo": um utilizador que ainda não
@@ -440,11 +446,11 @@ export function calculateGrossBreakdown(
       baseSalary +
       totalBonusAndExtras +
       taxableMeal +
-      transportAllowance +
+      taxableTransport +
       holidaySubsidy +
       christmasSubsidy -
       totalAbsenceDeductions;
-    const totalNonTaxable = nonTaxableMeal;
+    const totalNonTaxable = nonTaxableMeal + nonTaxableTransport;
     const totalGross = totalTaxable + totalNonTaxable;
 
     return {
@@ -503,8 +509,8 @@ export function calculateGrossBreakdown(
   const nonTaxableMeal = settings.meal_allowance_taxable ? 0 : mealAllowance;
   const taxableMeal = settings.meal_allowance_taxable ? mealAllowance : 0;
 
-  const totalTaxable = declaredHoursIncome + taxableMeal + transportAllowance;
-  const totalNonTaxable = nonTaxableMeal + undeclaredHoursIncome;
+  const totalTaxable = declaredHoursIncome + taxableMeal + taxableTransport;
+  const totalNonTaxable = nonTaxableMeal + nonTaxableTransport + undeclaredHoursIncome;
 
   return {
     fromWeekdayHours,

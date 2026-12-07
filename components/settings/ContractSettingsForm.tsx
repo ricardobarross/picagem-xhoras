@@ -118,6 +118,11 @@ export function ContractSettingsForm({
   const [transportFrequency, setTransportFrequency] = useState<TransportFrequency>(
     initialSettings.transport_allowance_frequency || 'monthly',
   );
+  // Migração 0026: se o subsídio entra nos descontos ou é livre, como a
+  // alimentação. Contas antigas (sem valor) ficam como tributável.
+  const [transportTaxable, setTransportTaxable] = useState<boolean>(
+    initialSettings.transport_allowance_taxable ?? true,
+  );
 
   // Ciclo de Fecho
   const [cutoffDay, setCutoffDay] = useState(String(initialSettings.payroll_cutoff_day ?? 20));
@@ -175,6 +180,7 @@ export function ContractSettingsForm({
         no_meal_allowance_in_subsidy_month: noMealAllowanceInSubsidyMonth,
         transport_allowance_value: transportVal,
         transport_allowance_frequency: transportFrequency,
+        transport_allowance_taxable: transportTaxable,
         payroll_cutoff_day: cutoff,
       })
       .eq('user_id', userId);
@@ -574,7 +580,7 @@ export function ContractSettingsForm({
 
           {/* 7. Subsídio de Transporte */}
           <div>
-            <h3 className="mb-3 text-sm font-semibold text-foreground">Subsídio de Transporte</h3>
+            <h3 className="mb-3 text-sm font-semibold text-foreground">Subsídio de Transporte / Combustível</h3>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="text-xs font-medium text-muted-foreground">Valor do Subsídio (€)</label>
@@ -599,6 +605,21 @@ export function ContractSettingsForm({
                   <option value="monthly">Mensal (valor fixo por mês)</option>
                   <option value="daily">Diário (× dias trabalhados no período)</option>
                 </select>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground">Descontos</label>
+                <select
+                  value={transportTaxable ? 'taxable' : 'exempt'}
+                  onChange={(e) => setTransportTaxable(e.target.value === 'taxable')}
+                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="taxable">Incluir na folha para desconto (IRS / Segurança Social)</option>
+                  <option value="exempt">Livre de desconto (como a alimentação)</option>
+                </select>
+                <span className="text-[11px] text-muted-foreground">
+                  Confirma no teu recibo se o subsídio entra no valor sujeito a IRS
+                </span>
               </div>
             </div>
           </div>

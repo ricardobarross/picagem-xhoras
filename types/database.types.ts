@@ -114,6 +114,9 @@ export type UserSettings = {
 
   transport_allowance_value: number;
   transport_allowance_frequency: TransportFrequency;
+  // true = entra nos descontos (comportamento anterior); false = livre de
+  // descontos, como a alimentação isenta (migração 0026).
+  transport_allowance_taxable: boolean;
 
   health_insurance_value: number;
   health_insurance_paid_by: PaidBy;

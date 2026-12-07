@@ -66,6 +66,7 @@ function baseSettings(overrides: Partial<UserSettings> = {}): UserSettings {
     bonus_lump_sum_month: null,
     transport_allowance_value: 0,
     transport_allowance_frequency: 'monthly',
+    transport_allowance_taxable: true,
     health_insurance_value: 0,
     health_insurance_paid_by: 'employer',
     social_security_rate: 11,
@@ -1245,6 +1246,40 @@ check(
   'Regime horista: overtimeNetHourlyRate fica a 0 (conceito só se aplica ao regime efetivo)',
   hourlyOvertimePayslip.overtimeNetHourlyRate,
   0,
+);
+
+console.log('\n--- Migração 0026: subsídio de transporte/combustível tributável ou isento ---');
+const noHours = calculateHoursBreakdown([]);
+const transportTaxableGross = calculateGrossBreakdown(
+  noHours,
+  baseSettings({ contract_regime: 'hourly', weekday_rate: 10, transport_allowance_value: 100, transport_allowance_taxable: true }),
+  0,
+);
+check('Transporte tributável entra em totalTaxable (100€)', transportTaxableGross.totalTaxable, 100);
+check('Transporte tributável não entra em totalNonTaxable', transportTaxableGross.totalNonTaxable, 0);
+const transportExemptGross = calculateGrossBreakdown(
+  noHours,
+  baseSettings({ contract_regime: 'hourly', weekday_rate: 10, transport_allowance_value: 100, transport_allowance_taxable: false }),
+  0,
+);
+check('Transporte isento não entra em totalTaxable', transportExemptGross.totalTaxable, 0);
+check('Transporte isento entra em totalNonTaxable (100€)', transportExemptGross.totalNonTaxable, 100);
+check('Transporte isento não entra na base da Segurança Social', transportExemptGross.ssTaxableBase, 0);
+check('Transporte isento continua a contar no bruto total', transportExemptGross.totalGross, 100);
+const effectiveExemptGross = calculateGrossBreakdown(
+  noHours,
+  baseSettings({ transport_allowance_value: 100, transport_allowance_taxable: false }),
+  0,
+);
+const effectiveTaxableGross = calculateGrossBreakdown(
+  noHours,
+  baseSettings({ transport_allowance_value: 100, transport_allowance_taxable: true }),
+  0,
+);
+check(
+  'Regime efetivo: isentar o transporte tira 100€ do valor sujeito a IRS',
+  Number((effectiveTaxableGross.totalTaxable - effectiveExemptGross.totalTaxable).toFixed(2)),
+  100,
 );
 
 console.log(`\n${failures === 0 ? '✅ Todos os testes passaram.' : `❌ ${failures} teste(s) falharam.`}`);
